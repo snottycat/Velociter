@@ -17,6 +17,7 @@ public class Weapon : MonoBehaviour
     public GameObject _mainUser;
 
     [Header("Weapon States")]
+    public bool _canWork = true;
     public CurrentMode _currentMode;
     public CurrentWeapon _currentWeapon;
     public CurrentState _currentWeaponState;
@@ -48,7 +49,7 @@ public class Weapon : MonoBehaviour
 
         public void Shoot(Color color)
         {
-            if (currentState != CurrentState.Cooldown && currentState != CurrentState.Disabled && bulletCount > 0)
+            if (currentState != CurrentState.Cooldown && currentState != CurrentState.Disabled && script._canWork && bulletCount > 0)
             {
                 GameObject bullet = Instantiate(prefabBullet);
                 bullet.transform.position = script.gameObject.transform.TransformPoint(spawnOffset);
@@ -105,7 +106,7 @@ public class Weapon : MonoBehaviour
 
         public void Shoot(Color color)
         {
-            if (currentState != CurrentState.Cooldown && currentState != CurrentState.Disabled)
+            if (currentState != CurrentState.Cooldown && currentState != CurrentState.Disabled && script._canWork)
             {
                 this.lastShotColor = color;
                 RaycastHit2D hit = AimCheck(color);
@@ -115,27 +116,22 @@ public class Weapon : MonoBehaviour
                         Player._player.HealthChange(-damages);;
                         break;
                     case 7:
-                        hit.transform?.gameObject.GetComponent<EnnemiHealth>()?.HealthChange(-damages);
+                        hit.collider.transform?.gameObject.GetComponent<EnnemiHealth>()?.HealthChange(-damages);
                         break;
                     case 8:
-                        if (hit.transform?.gameObject.GetComponent<EnnemiHealth>()?._health <= damages)
+                        if (hit.collider.transform?.gameObject.GetComponent<EnnemiHealth>()?._health <= damages)
                         {
-                            hit.transform?.gameObject.GetComponent<Missile>()?.Explode();
+                            hit.collider.transform?.gameObject.GetComponent<Missile>()?.Explode();
                         }
-                        hit.transform?.gameObject.GetComponent<EnnemiHealth>()?.HealthChange(-damages);
+                        hit.collider.transform?.gameObject.GetComponent<EnnemiHealth>()?.HealthChange(-damages);
                         break;
                     case 12:
-                        hit.transform?.gameObject.GetComponent<EnnemiHealth>()?.HealthChange(-damages);
+                        hit.collider.transform?.gameObject.GetComponent<EnnemiHealth>()?.HealthChange(-damages);
                         break;
                 }
-                if (hit.transform != null)
+                if (hit.collider.transform != null)
                 {
-                    GameObject particle = Instantiate(GameManager._gameManager._hitParticle);
-                    particle.transform.position = hit.point;
-                    var main = particle.GetComponent<ParticleSystem>().main;
-                    main.startSpeed = new ParticleSystem.MinMaxCurve(GameManager._gameManager._hitParticle.GetComponent<ParticleSystem>().main.startSpeed.constantMin * this.damages, GameManager._gameManager._hitParticle.GetComponent<ParticleSystem>().main.startSpeed.constantMax * this.damages);
-                    var emission = particle.GetComponent<ParticleSystem>().emission;
-                    emission.rateOverTime = new ParticleSystem.MinMaxCurve(GameManager._gameManager._hitParticle.GetComponent<ParticleSystem>().emission.rateOverTime.constant * this.damages);
+                    GameManager.HitParticleEffect(hit.point, damages * 3f);
                 }
                 script._anim.Play("LaserShooting");
                 script.StartCoroutine(this.ICooldown(this.cooldownDuration));
@@ -150,7 +146,7 @@ public class Weapon : MonoBehaviour
         {
             Vector2 direction = (Vector2)script.gameObject.transform.up;
             RaycastHit2D hit = Physics2D.Raycast((Vector2)script.gameObject.transform.position, direction, range, script._shootInteract);
-            if (currentState != CurrentState.Cooldown && currentState != CurrentState.Disabled)
+            if (currentState != CurrentState.Cooldown && currentState != CurrentState.Disabled && script._canWork)
             {
                 script._line.widthMultiplier = 0.5f;
                 script._line.enabled = true;
@@ -201,11 +197,12 @@ public class Weapon : MonoBehaviour
         public float lifetime, acceleration, maxSpeed, rotationSpeed, explosionRadius, explosionForce, cooldownDuration, precision;
         public bool showViseur, equiped;
         public Vector2 spawnOffset;
+        public LayerMask explosionBlockers;
         public CurrentState currentState;
 
         public void Shoot(Vector2 pos, Color color)
         {
-            if (currentState == CurrentState.Waiting)
+            if (currentState == CurrentState.Waiting && script._canWork)
             {
                 GameObject missile = Instantiate(prefabMissile);
                 missile.transform.position = script.gameObject.transform.TransformPoint(spawnOffset);
@@ -217,7 +214,7 @@ public class Weapon : MonoBehaviour
 
         public void Shoot(float angle, Color color)
         {
-            if (currentState == CurrentState.Waiting)
+            if (currentState == CurrentState.Waiting && script._canWork)
             {
                 GameObject missile = Instantiate(prefabMissile);
                 missile.transform.position = script.gameObject.transform.TransformPoint(spawnOffset);
@@ -229,7 +226,7 @@ public class Weapon : MonoBehaviour
 
         public void Shoot(GameObject target)
         {
-            if (currentState == CurrentState.Waiting)
+            if (currentState == CurrentState.Waiting && script._canWork)
             {
                 GameObject missile = Instantiate(prefabMissile);
                 missile.transform.position = script.gameObject.transform.TransformPoint(spawnOffset);
@@ -242,7 +239,7 @@ public class Weapon : MonoBehaviour
         public GameObject AimCheck(Vector2 pos, Color color)
         {
             List<GameObject> enemiesInSceneCopy = new List<GameObject>(GameManager._gameManager._enemiesInScene);
-            if (enemiesInSceneCopy.Count > 0 && currentState == CurrentState.Waiting)
+            if (enemiesInSceneCopy.Count > 0 && currentState == CurrentState.Waiting && script._canWork)
             {
                 float distance = Vector2.Distance(pos, (Vector2)enemiesInSceneCopy[0].transform.position);
                 GameObject closestEnemy = null;
@@ -281,7 +278,7 @@ public class Weapon : MonoBehaviour
         public GameObject AimCheck(float angle, Color color)
         {
             List<GameObject> enemiesInSceneCopy = new List<GameObject>(GameManager._gameManager._enemiesInScene);
-            if (enemiesInSceneCopy.Count > 0 && currentState == CurrentState.Waiting)
+            if (enemiesInSceneCopy.Count > 0 && currentState == CurrentState.Waiting && script._canWork)
             {
                 float distance = Mathf.Abs(angle - Vector2.Angle(Vector2.right, (Vector2)enemiesInSceneCopy[0].transform.position - (Vector2)script.gameObject.transform.position));
                 GameObject closestEnemy = null;
@@ -477,5 +474,10 @@ public class Weapon : MonoBehaviour
                 _propels.SetActive(true);
                 break;
         }
+    }
+
+    public void CanWork(bool input)
+    {
+        _canWork = input;
     }
 }

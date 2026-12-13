@@ -12,16 +12,16 @@ public class Bullet : MonoBehaviour
     void Start()
     {
         GameManager._gameManager._enemiesInScene.Add(gameObject);
-        _body.linearVelocity = _launcher._gun.speed * (Vector2)transform.up;
+        _body.linearVelocity = (_launcher._gun.speed + _launcher._mainUser.GetComponent<Rigidbody2D>().linearVelocity.magnitude * (1f - Vector2.Angle((Vector2)transform.up, (Vector2)_launcher._mainUser.GetComponent<Rigidbody2D>().linearVelocity) / 90f)) * (Vector2)transform.up;
         StartCoroutine(ILifetime(_launcher._gun.lifetime));
     }
 
     void FixedUpdate()
     {
-        _body.linearVelocity = Vector2.ClampMagnitude(_body.linearVelocity, _launcher._gun.speed);
+        transform.rotation = Quaternion.Euler(0, 0, GameManager.DirectionToAngle(_body.linearVelocity));
         if (Vector2.Distance((Vector2)transform.position, Vector2.zero) > GameManager._gameManager._waveManager._border.transform.localScale.x + 5)
         {
-            GetComponent<EnnemiHealth>().HealthChange(-1);
+            GetComponent<EnnemiHealth>().HealthChange(-GetComponent<EnnemiHealth>()._maxHealth);
         }
     }
 

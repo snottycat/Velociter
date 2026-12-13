@@ -1,6 +1,7 @@
 using UnityEngine;
 using System.Collections;
 using System.Collections.Generic;
+using UnityEngine.Rendering.Universal;
 
 public class Enemy : MonoBehaviour
 {
@@ -8,27 +9,33 @@ public class Enemy : MonoBehaviour
     public Rigidbody2D _body;
     public Animator _anim;
     public Renderer _renderer;
-    public GameObject _eye, _iris, _pupil, _pinPrefab, _pin;
+    public GameObject _hull, _iris, _pupil, _pinPrefab, _pin;
     public int _difficulty;
 
     void Awake()
     {
-        _weapon._currentTarget = Player._player.gameObject;
-        _iris = _eye.transform.GetChild(0).GetChild(0).gameObject;
-        _pupil = _iris.transform.GetChild(0).gameObject;
+        GameManager._gameManager._enemiesInScene.Add(gameObject);
+        if (_weapon != null)
+        {
+            _weapon._currentTarget = Player._player.gameObject;
+        }
         _iris.GetComponent<SpriteRenderer>().color = new Color(Random.Range(0.1f, 0.9f), Random.Range(0.1f, 0.9f), Random.Range(0.1f, 0.9f), 1f);
+        _iris.GetComponent<Light2D>().color = _iris.GetComponent<SpriteRenderer>().color;
     }
 
     void Start()
     {
         _anim.Play("OpenEye");
         StartCoroutine(IEyeBlink(Random.Range(2f, 5f)));
-        StartCoroutine(ISpawn(Random.Range(1f, 2f)));
+        if (_weapon != null)
+        {
+            StartCoroutine(ISpawnWeapon(Random.Range(1f, 2f)));
+        }
     }
     
     void FixedUpdate()
     {
-        _eye.transform.rotation = Quaternion.Euler(0, 0, 0);
+        transform.rotation = Quaternion.Euler(0, 0, 0);
         _iris.transform.position = _iris.transform.parent.TransformPoint((Player._player.gameObject.transform.position - _iris.transform.parent.position).normalized * 0.2f);
         if (!_renderer.isVisible)
         {
@@ -61,7 +68,7 @@ public class Enemy : MonoBehaviour
         StartCoroutine(IEyeBlink(Random.Range(2f, 5f)));
     }
 
-    public IEnumerator ISpawn(float duration)
+    public IEnumerator ISpawnWeapon(float duration)
     {
         _weapon._active = false;
         yield return new WaitForSeconds(duration);

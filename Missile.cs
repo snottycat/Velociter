@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using System.Collections;
 using System.Collections.Generic;
+using UnityEngine.Rendering;
 
 public class Missile : MonoBehaviour
 {
@@ -61,8 +62,9 @@ public class Missile : MonoBehaviour
         if (_canExplode)
         {
             _canExplode = false;
-            ParticleEffect();
-            List<GameObject> objectsInExplosionCopy = new List<GameObject>(_objectsInExplosion);
+            ExplosionParticleEffect();
+            bool hurtedPlayer = false;
+            List<GameObject> objectsInExplosionCopy = new List<GameObject>(ExpositionTest(_objectsInExplosion));
             foreach(var item in objectsInExplosionCopy)
             {
                 if (item.TryGetComponent<Rigidbody2D>(out Rigidbody2D explosedBody))
@@ -72,8 +74,12 @@ public class Missile : MonoBehaviour
                 switch (item.layer)
                 {
                     case 6:
-                        item.GetComponent<Player>()?.HealthChange(-_launcher._rocket.damages);;
-                        GameManager._gameManager.CameraShake(5, 0.4f);
+                        if (!hurtedPlayer)
+                        {
+                            Player._player.HealthChange(-_launcher._rocket.damages);
+                            GameManager._gameManager.Shake(Camera.main.gameObject, 5, 0.4f);
+                            hurtedPlayer = true;
+                        }
                         break;
                     case 7:
                         item.GetComponent<EnnemiHealth>()?.HealthChange(-_launcher._rocket.damages);
@@ -94,7 +100,7 @@ public class Missile : MonoBehaviour
         }
     }
 
-    public void ParticleEffect()
+    public void ExplosionParticleEffect()
     {
         GameObject explosion = Instantiate(GameManager._gameManager._explosionParticle);
         explosion.transform.position = transform.position;
@@ -114,6 +120,29 @@ public class Missile : MonoBehaviour
         }
         var emission = explosion.GetComponent<ParticleSystem>().emission;
         emission.rateOverTime = new ParticleSystem.MinMaxCurve(GameManager._gameManager._explosionParticle.GetComponent<ParticleSystem>().emission.rateOverTime.constant * _launcher._rocket.explosionRadius * _launcher._rocket.damages);
+    }
+
+    public List<GameObject> ExpositionTest(List<GameObject> gameObjects)
+    {
+        List<GameObject> exposedObjects = new List<GameObject>(gameObjects);
+        foreach (var item in gameObjects)
+        {
+            RaycastHit2D[] rays = Physics2D.RaycastAll(transform.position, (item.GetComponent<Collider2D>().ClosestPoint(transform.position) - (Vector2)transform.position).normalized, _launcher._rocket.explosionRadius);
+            foreach (var ray in rays)
+            {
+                GameObject hitted = ray.collider.gameObject;
+                if (hitted != gameObject && hitted != _explosionEffect && hitted != item)
+                {
+                    exposedObjects.Remove(item);
+                    break;
+                }
+                if (hitted == item)
+                {
+                    break;
+                }
+            }
+        }
+        return exposedObjects;
     }
     
     public void OnCollisionEnter2D(Collision2D collision)

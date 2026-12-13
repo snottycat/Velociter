@@ -1,13 +1,13 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
 using System;
 using System.Collections.Generic;
 using System.Collections;
-using JetBrains.Annotations;
+using UnityEngine.Rendering.Universal;
 
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
 public class Player : MonoBehaviour
 {
     public static Player _player;
@@ -19,7 +19,6 @@ public class Player : MonoBehaviour
     [Header("health")]
     public int _health;
     public int _maxHealth;
-    public GameObject _prefabHealthUI;
     public GameObject _healthCountUI;
     public bool _isDiing = false;
 
@@ -35,7 +34,6 @@ public class Player : MonoBehaviour
     [Header("Dash")]
     public int _dashCount;
     public int _maxDash;
-    public GameObject _prefabDashUI;
     public GameObject _dashCountUI;
     public GameObject _dashButton;
     public bool _canDash = true;
@@ -45,20 +43,30 @@ public class Player : MonoBehaviour
     public float _speed;
     public float _acceleration;
     public float _maxSpeed;
+    public float _brakeDuration;
     public TMP_Text _speedUI;
     public GameObject _joystick;
-    public bool _isDrifting = false;
+    public bool _canMove, _isDrifting = false;
     public GameObject _driftButton;
 
+    [Header("Inventory")]
+    public float _money;
+    public GameObject _prefabItemUI;
+    [SerializeField]public Dictionary<ItemData, int> _storage = new Dictionary<ItemData, int>();
+
     [Header("UI")]
+    public GameObject _prefabGaugeSlotUI;
     public TMP_Text _waveUI;
     public Color _defaultUIColor;
     public float _camCoeff;
     public float _camDamping;
 
+
     [Header("Inputs")]
     public Vector2 _worldMousePosition, _savedDirection;
     private InputAction _mousePosition, _direction, _dash, _drift, _shoot, _changeWeapon;
+
+    #region Initiators
 
     void Awake()
     {
@@ -74,17 +82,20 @@ public class Player : MonoBehaviour
         _drift = InputSystem.actions.FindAction("Drift");
         _shoot = InputSystem.actions.FindAction("Shoot");
         _changeWeapon = InputSystem.actions.FindAction("Change Weapon");
-        for (int i = 0; i < _maxHealth; i++)
-        {
-            Instantiate(_prefabHealthUI, _healthCountUI.transform);
-        }
-        for (int i = 0; i < _maxDash; i++)
-        {
-            Instantiate(_prefabDashUI, _dashCountUI.transform);
-        }
         _weapon._gun.bulletCountUI.text = _weapon._gun.bulletCount.ToString();
+        MaxGaugeChange(_healthCountUI, _maxHealth);
+        _maxHealth = Mathf.RoundToInt(_maxHealth * 0.5f);
+        HealthChange(_maxHealth);
+        MaxGaugeChange(_dashCountUI, _maxDash);
+        _maxDash = Mathf.RoundToInt(_maxDash * 0.5f);
+        DashChange(_maxDash);
         UIChangeColor(_defaultUIColor);
         WeaponChange(1);
+    }
+
+    void Start()
+    {
+        GameManager._gameManager._entitiesInScene.Add(gameObject);
     }
 
     void OnEnable()
@@ -131,7 +142,7 @@ public class Player : MonoBehaviour
     void FixedUpdate()
     {
         _movement = Vector2.zero;
-        if (!_isDiing)
+        if (!_isDiing && _canMove)
         {
             if (GameManager._gameManager._currentDevice == GameManager.CurrentDevice.Keyboard)
             {
@@ -148,19 +159,25 @@ public class Player : MonoBehaviour
         UpdatePropels();
         if (!_isDrifting)
         {
-            _body.linearVelocity = Vector2.Lerp(_body.linearVelocity, Vector2.ClampMagnitude(_body.linearVelocity, _maxSpeed), 1f);
+            _body.linearVelocity = Vector2.ClampMagnitude(_body.linearVelocity, _maxSpeed);
             _movement = Vector2.up * _acceleration;
         }
         if (_isShooting)
         {
             UpdateAim();
         }
-        _body.AddRelativeForce(_movement);
+        if (_canMove)
+        {
+            _body.AddRelativeForce(_movement);
+        }
     }
+
+    #endregion
+    #region Inputs
 
     public void InputHub(InputAction.CallbackContext context)
     {
-        if (GameManager._gameManager._currentDevice != GameManager.CurrentDevice.Gamepad)
+        if (GameManager._gameManager._currentDevice == GameManager.CurrentDevice.Gamepad)
         {
             _joystick.SetActive(false);
             _dashButton.SetActive(false);
@@ -168,7 +185,7 @@ public class Player : MonoBehaviour
             _driftButton.SetActive(false);
             _laserWeaponUI.transform.parent.localScale = new Vector3(0.05f, 0.05f, 1f);
         }
-        else if (GameManager._gameManager._currentDevice != GameManager.CurrentDevice.Keyboard)
+        else if (GameManager._gameManager._currentDevice == GameManager.CurrentDevice.Keyboard)
         {
             _joystick.SetActive(false);
             _dashButton.SetActive(false);
@@ -176,7 +193,7 @@ public class Player : MonoBehaviour
             _driftButton.SetActive(false);
             _laserWeaponUI.transform.parent.localScale = new Vector3(0.05f, 0.05f, 1f);
         }
-        else if (GameManager._gameManager._currentDevice != GameManager.CurrentDevice.Mobile)
+        else if (GameManager._gameManager._currentDevice == GameManager.CurrentDevice.Mobile)
         {
             _joystick.SetActive(true);
             _dashButton.SetActive(true);
@@ -231,20 +248,15 @@ public class Player : MonoBehaviour
         }
     }
 
+    #endregion
+    #region Base Movements
+
     public void UpdateSpeed()
     {
         _speed = _body.linearVelocity.magnitude;
         _speedUI.text = Mathf.Round(_speed) + " m/s";
     }
 
-    public void UpdateCam(float coef, float damp)
-    {
-        _cam.transform.position = Vector3.Lerp(_cam.transform.position, new Vector3(transform.position.x * coef, transform.position.y * coef, _cam.transform.position.z), damp);
-        _cam.GetComponent<Camera>().orthographicSize = Mathf.Lerp(_cam.GetComponent<Camera>().orthographicSize, Mathf.Clamp(7.5f + _speed * 0.1f, 5f, 25f), damp);
-        _UIcam.transform.position = Vector3.forward * (-60 + _speed * 0.1f);
-        _UIcam.GetComponent<Camera>().fieldOfView = Mathf.Clamp(27.5f + _speed * 0.1f, 10f, 30f);
-        _backgroundCam.GetComponent<Camera>().fieldOfView = Mathf.Clamp(40 + _speed * 0.5f, 30f, 100f);
-    }
 
     public void UpdateDirection()
     {
@@ -265,6 +277,18 @@ public class Player : MonoBehaviour
         }
     }
 
+    #endregion
+    #region Movement FX
+
+    public void UpdateCam(float coef, float damp)
+    {
+        _cam.transform.position = Vector3.Lerp(_cam.transform.position, new Vector3(transform.position.x * coef, transform.position.y * coef, _cam.transform.position.z), damp);
+        _cam.GetComponent<Camera>().orthographicSize = Mathf.Lerp(_cam.GetComponent<Camera>().orthographicSize, Mathf.Clamp(7.5f + _speed * 0.1f, 5f, 25f), damp);
+        _UIcam.transform.position = Vector3.forward * (-60 + _speed * 0.1f);
+        _UIcam.GetComponent<Camera>().fieldOfView = Mathf.Clamp(27.5f + _speed * 0.1f, 10f, 30f);
+        _backgroundCam.GetComponent<Camera>().fieldOfView = Mathf.Clamp(40 + _speed * 0.5f, 30f, 100f);
+    }
+
     public void UpdatePropels()
     {
         if (!_isDrifting)
@@ -281,11 +305,13 @@ public class Player : MonoBehaviour
                 else
                 {
                     item.GetComponent<SpriteRenderer>().color = new Color(0f, 1f, 1f, Mathf.Clamp(item.GetComponent<SpriteRenderer>().color.a - 0.05f * Time.fixedDeltaTime, 0.3f, 0.6f));
+                    item.GetComponent<Light2D>().intensity = Mathf.Clamp(item.GetComponent<Light2D>().intensity - (_maxSpeed * 0.1f * Time.fixedDeltaTime), 0.5f, _maxSpeed * 0.1f);
                 }
             }
             if (closestPropel != null)
             {
                 closestPropel.GetComponent<SpriteRenderer>().color = new Color(0f, 1f, 1f, Mathf.Clamp(closestPropel.GetComponent<SpriteRenderer>().color.a + 0.5f * Time.fixedDeltaTime, 0.3f, 0.6f));
+                closestPropel.GetComponent<Light2D>().intensity = Mathf.Clamp(closestPropel.GetComponent<Light2D>().intensity + (_maxSpeed * 0.1f * Time.fixedDeltaTime), 0.5f, _maxSpeed * 0.1f);
             }
         }
         else
@@ -293,9 +319,13 @@ public class Player : MonoBehaviour
             foreach (var item in _propels)
             {
                 item.GetComponent<SpriteRenderer>().color = new Color(0f, 1f, 1f, Mathf.Clamp(item.GetComponent<SpriteRenderer>().color.a - 0.5f * Time.fixedDeltaTime, 0f, 1f));
+                item.GetComponent<Light2D>().intensity = Mathf.Clamp(item.GetComponent<Light2D>().intensity - (_maxSpeed * 0.2f * Time.fixedDeltaTime), 0f, _maxSpeed * 0.1f);
             }
         }
     }
+
+    #endregion
+    #region State change
 
     public void ChangeShootState(bool state)
     {
@@ -307,6 +337,23 @@ public class Player : MonoBehaviour
         _isDrifting = state;
         print(state);
     }
+
+    public void CanMove(bool input)
+    {
+        _canMove = input;
+        if (input)
+        {
+            _body.linearDamping = 0f;
+            
+        }
+        else
+        {
+            _body.linearDamping = 3f;
+        }
+    }
+
+    #endregion
+    #region Weapon
 
     public void UpdateAim()
     {
@@ -427,6 +474,9 @@ public class Player : MonoBehaviour
         }
     }
 
+    #endregion
+    #region Dash
+
     public void Dash(Vector2 input = default)
     {
         if (_canDash)
@@ -484,27 +534,27 @@ public class Player : MonoBehaviour
         }
     }
 
+    #endregion
+    #region Gauges
+
     public void HealthChange(int amout)
     {
         _health = Mathf.Clamp(_health + amout, 0, _maxHealth);
-        List<Image> images = new List<Image>();
-        _healthCountUI.GetComponentsInChildren<Image>(images);
-        images.Remove(_healthCountUI.GetComponent<Image>());
         if (Mathf.Sign(amout) == 1)
         {
-            GaugeChangeUI(images, amout);
+            GaugeChangeUI(_healthCountUI, amout, Color.green);
         }
         else
         {
-            images.Reverse();
-            GaugeChangeUI(images, amout);
+            GaugeChangeUI(_healthCountUI, amout, Color.green);
             if (!_isDiing)
             {
                 UIChangeColor(Color.red, 0.1f);
             }
             _anim.Play("damageTaken");
+            GameManager._gameManager.Shake(_healthCountUI, 5, amout * 0.2f);
         }
-        if (_health == 0)
+        if (_health <= 0)
         {
             StartCoroutine(IDie());
         }
@@ -513,18 +563,7 @@ public class Player : MonoBehaviour
     public void DashChange(int amout)
     {
         _dashCount = Mathf.Clamp(_dashCount + amout, 0, _maxDash);
-        List<Image> images = new List<Image>();
-        _dashCountUI.GetComponentsInChildren<Image>(images);
-        images.Remove(_dashCountUI.GetComponent<Image>());
-        if (Mathf.Sign(amout) == 1)
-        {
-            GaugeChangeUI(images, amout);
-        }
-        else
-        {
-            images.Reverse();
-            GaugeChangeUI(images, amout);
-        }
+        GaugeChangeUI(_dashCountUI, amout, Color.cyan);
         if (_dashCount == 0 && _canDash)
         {
             _canDash = false;
@@ -535,20 +574,86 @@ public class Player : MonoBehaviour
         }
     }
 
-    public void GaugeChangeUI(List<Image> list, int amout)
+    public void MaxGaugeChange(GameObject gauge, int amout)
     {
-        int i = Mathf.Abs(amout);
-        int goalValue = Mathf.Clamp(amout, 0, 1);
-        foreach (var item in list)
+        if (gauge == _healthCountUI)
         {
-            if (item.color.a == Mathf.Abs(goalValue - 1) && i > 0)
+            _maxHealth = Mathf.Max(amout + _maxHealth, 1);
+        }
+        else if (gauge == _dashCountUI)
+        {
+            _maxDash = Mathf.Max(amout + _maxDash, 1);
+        }
+        if (Math.Sign(amout) == 1)
+        {
+            for (int i = 0; i < amout; i++)
             {
-                Color color = new Color(item.color.r, item.color.g, item.color.b, goalValue);
-                item.color = color;
-                i--;
+                GameObject health = Instantiate(_prefabGaugeSlotUI, gauge.transform);
+                health.GetComponent<Image>().color = Color.clear;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < amout; i++)
+            {
+                if (gauge.transform.childCount > 0)
+                {
+                    Destroy(gauge.transform.GetChild(gauge.transform.childCount - 1));
+                }
+                else
+                {
+                    break;
+                }
             }
         }
     }
+
+    public void GaugeChangeUI(GameObject list, int amout, Color color)
+    {
+        int i = Mathf.Abs(amout);
+        int goalValue = Mathf.Clamp(amout, 0, 1);
+        if (amout !=  0)
+        {
+            for (int a = (list.transform.childCount - 1) * Mathf.Abs(goalValue - 1); a != (list.transform.childCount + 1) * goalValue - 1; a += Mathf.RoundToInt(Mathf.Sign(amout)))
+            {
+                if (i > 0)
+                {
+                    if (list.transform.GetChild(a).GetComponent<Image>().color.a == Mathf.Abs(goalValue - 1))
+                    {
+                        color.a = goalValue;
+                        list.transform.GetChild(a).GetComponent<Image>().color = color;
+                        i--;
+                    }
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    #endregion
+    #region Inventory
+
+    public void ItemChange(ItemData data, int amout = 1)
+    {
+        if (_storage.ContainsKey(data))
+        {
+            _storage[data] += amout;
+            if (_storage[data] <= 0)
+            {
+                _storage.Remove(data);
+            }
+        }
+        else if (amout >= 1)
+        {
+            _storage.Add(data, amout);
+        }
+    }
+
+    #endregion
+    #region Random Functions
 
     public IEnumerator IDie(float slowMotionDuration = 2f)
     {
@@ -606,4 +711,6 @@ public class Player : MonoBehaviour
             target.color = _defaultUIColor;
         }
     }
+
+    #endregion
 }

@@ -1,11 +1,19 @@
 using UnityEngine;
+using Random = UnityEngine.Random;
+using TMPro;
 using System;
+using UnityEngine.Events;
+using System.Collections.Generic;
 
 public class EnnemiHealth : MonoBehaviour
 {
     public int _health, _maxHealth;
-    public bool _canHealthChange = true;
+    public bool _canHealthChange = true, _displayDamage = false;
+    public float _impactDamageCoeff = 1f;
+    public List<GameManager.Loot> _lootTable = new List<GameManager.Loot>();
+    public List<Collider2D> _colliderList = new List<Collider2D>();
     public Animator _animator;
+    public UnityEvent _onDieEvent = new UnityEvent();
 
     public void Awake()
     {
@@ -23,6 +31,7 @@ public class EnnemiHealth : MonoBehaviour
             }
             if (_health <= 0)
             {
+                GameManager._gameManager._entitiesInScene.Remove(gameObject);
                 GameManager._gameManager._enemiesInScene.Remove(gameObject);
                 if (TryGetComponent<Enemy>(out Enemy enemy))
                 {
@@ -36,20 +45,33 @@ public class EnnemiHealth : MonoBehaviour
                 {
                     missile.Explode();
                 }
+                _onDieEvent.Invoke();
+                foreach (var item in _lootTable)
+                {
+                    if (item.IsDropping())
+                    {
+                        item.Drop(gameObject.transform.position, new Vector2(Random.Range(-4f, 4f), Random.Range(-4f, 4f)));
+                    }
+                }
                 Destroy(gameObject);
             }
         }
     }
 
+    public void Bleed(float power)
+    {
+        float size = transform.localScale.magnitude;
+        GameManager.BleedParticleEffect((Vector2)transform.position, power * size, size * 0.5f);
+    }
+
     public void OnCollisionEnter2D(Collision2D collision)
     {
-        float impactPower = collision.GetContact(0).relativeVelocity.magnitude;
-        HealthChange(-Mathf.RoundToInt(Mathf.Clamp(Mathf.FloorToInt(impactPower * 0.1f) - 1, 0, Mathf.Infinity)));
-        GameObject particle = Instantiate(GameManager._gameManager._hitParticle);
-        particle.transform.position = collision.GetContact(0).point;
-        var main = particle.GetComponent<ParticleSystem>().main;
-        main.startSpeed = new ParticleSystem.MinMaxCurve(GameManager._gameManager._hitParticle.GetComponent<ParticleSystem>().main.startSpeed.constantMin * impactPower, GameManager._gameManager._hitParticle.GetComponent<ParticleSystem>().main.startSpeed.constantMax * impactPower);
-        var emission = particle.GetComponent<ParticleSystem>().emission;
-        emission.rateOverTime = new ParticleSystem.MinMaxCurve(GameManager._gameManager._hitParticle.GetComponent<ParticleSystem>().emission.rateOverTime.constant * impactPower);
+        if (_colliderList.Count == 0 || _colliderList.Contains(collision.otherCollider))
+        {
+            float impactPower = collision.GetContact(0).relativeVelocity.magnitude;
+            int damage = Mathf.RoundToInt(Mathf.Clamp(Mathf.FloorToInt(impactPower * 0.1f * _impactDamageCoeff) - 1, 0, Mathf.Infinity));
+            HealthChange(-damage);
+            GameManager.HitParticleEffect(collision.GetContact(0).point, impactPower);
+        }
     }
 }
